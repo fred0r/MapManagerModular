@@ -293,6 +293,16 @@ bool:is_map_playercount_ok(map_info[MapStruct])
 
 nominate_map(id, map[])
 {
+    if(is_vote_started()) {
+        client_print_color(id, print_team_default, "%s^1 %L", g_sPrefix, id, "MAPM_VOTE_ALREADY_STARTED");
+        return NOMINATION_FAIL;
+    }
+
+    if(is_vote_finished()) {
+        client_print_color(id, print_team_default, "%s^1 %L", g_sPrefix, id, "MAPM_VOTE_ALREADY_FINISHED");
+        return NOMINATION_FAIL;
+    }
+
     if(mapm_get_blocked_count(map)) {
         client_print_color(id, print_team_default, "%s^1 %L", g_sPrefix, id, "MAPM_NOM_NOT_AVAILABLE_MAP");
         return NOMINATION_FAIL;
