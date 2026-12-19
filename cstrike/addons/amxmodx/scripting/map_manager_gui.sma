@@ -18,6 +18,10 @@ Models, sprites for test by 8dp
 
 #pragma semicolon 1
 
+#if !defined client_disconnected
+#define client_disconnected client_disconnect
+#endif
+
 #define get_num(%0) get_pcvar_num(g_pCvars[%0])
 #define get_float(%0) get_pcvar_float(g_pCvars[%0])
 #define hide_ent(%0) set_pev(%0, pev_effects, pev(%0, pev_effects) | EF_NODRAW)
@@ -90,6 +94,8 @@ new g_bVoted[33];
 
 new g_iCurPos[33];
 new Float:g_fCurFrame[33];
+new bool:g_bFirstMove[33];
+new bool:g_bGuiActive;
 
 enum _:PackStruct {
     Path[64],
@@ -345,6 +351,7 @@ public mapm_vote_started(type)
 
     g_iMapsCount = min(mapm_get_count_maps_in_vote(), MAX_MAP_CUBES);
     g_iCurMap = -1;
+    g_bGuiActive = true;
 
     new map[MAPNAME_LENGTH];
     new pack[64], Float:scale, Float:frames_begin, Float:frames_end, ret;
@@ -370,14 +377,18 @@ public mapm_vote_started(type)
     }
 
     arrayset(g_bVoted, false, sizeof(g_bVoted));
+    arrayset(g_bShowGUI, false, sizeof(g_bShowGUI));
+
+    for(new i = 1; i < sizeof(g_bShowGUI); i++) {
+        clear_gui_player(i);
+    }
 
     new players[32], pnum;
     get_players(players, pnum, "ch");
 
     for(new i, id; i < pnum; i++) {
         id = players[i];
-        g_bShowGUI[id] = true;
-        attach_view(id, g_pPointOfView);
+        enable_gui_for_player(id);
     }
 
     g_bShowSelects = bool:get_num(SHOW_SELECTS);
@@ -429,15 +440,56 @@ show_gui()
     show_ent(g_pPointOfView);
 }
 
+clear_gui_player(id)
+{
+    if(id < 1 || id >= sizeof(g_bShowGUI)) {
+        return;
+    }
+
+    g_bShowGUI[id] = false;
+    g_bVoted[id] = false;
+    g_iCurPos[id] = -1;
+    g_iCurEnt[id] = 0;
+    g_fCurFrame[id] = 0.0;
+    g_vecCursorPos[id][0] = 0.0;
+    g_vecCursorPos[id][1] = 0.0;
+    g_vecCursorPos[id][2] = 0.0;
+    g_bFirstMove[id] = true;
+}
+enable_gui_for_player(id)
+{
+    if(!g_bGuiActive || id < 1 || id >= sizeof(g_bShowGUI)
+        || !is_user_connected(id) || is_user_bot(id) || is_user_hltv(id)) {
+        return;
+    }
+
+    clear_gui_player(id);
+    g_bShowGUI[id] = true;
+    attach_view(id, g_pPointOfView);
+}
+public client_putinserver(id)
+{
+    clear_gui_player(id);
+    enable_gui_for_player(id);
+}
+public client_disconnected(id)
+{
+    clear_gui_player(id);
+}
 disable_gui()
 {
+    g_bGuiActive = false;
+
     new players[32], pnum;
     get_players(players, pnum, "ch");
 
     for(new i, id; i < pnum; i++) {
         id = players[i];
-        g_bShowGUI[id] = false;
         attach_view(id, id);
+    }
+
+    for(new i = 1; i < sizeof(g_bShowGUI); i++) {
+        clear_gui_player(i);
     }
 
     for(new i; i < MAX_MAP_CUBES; i++) {
@@ -485,6 +537,13 @@ public fm_cmd_start_post(id, cmd, seed)
     new Float:view_angles[3], buttons;
     get_uc(cmd, UC_ViewAngles, view_angles);
     buttons = get_uc(cmd, UC_Buttons);
+
+    if(g_bFirstMove[id]) {
+        old_viewangles[id] = view_angles;
+        old_buttons[id] = buttons;
+        g_bFirstMove[id] = false;
+        return FMRES_IGNORED;
+    }
     
     new Float:flDelta = (view_angles[1] - old_viewangles[id][1]);
     if (flDelta > 180.0) {

@@ -79,6 +79,11 @@ public mapm_maplist_loaded(Array:mapslist, const nextmap[])
         load_blocklist();
     }
 
+    if(get_num(BAN_LAST_MAPS) <= 0) {
+        g_iMaxItems = 0;
+        return;
+    }
+
     new map_info[MapStruct], blocked, size = ArraySize(mapslist);
     new mode = get_num(BLOCK_MODE) == BLOCK_BY_PREFIX;
     new map[MAPNAME_LENGTH], prefix[MAPNAME_LENGTH];
@@ -124,6 +129,12 @@ load_blocklist()
 
     new cur_map[MAPNAME_LENGTH]; get_mapname(cur_map, charsmax(cur_map)); strtolower(cur_map);
     TrieSetCell(g_tBlockedList, cur_map, block_value);
+
+    new cur_prefix[MAPNAME_LENGTH];
+    if(block_value > 0) {
+        get_map_prefix(cur_map, cur_prefix, charsmax(cur_prefix));
+        TrieSetCell(g_tBlockedPrefix, cur_prefix, block_value);
+    }
 
     new f, temp;
 

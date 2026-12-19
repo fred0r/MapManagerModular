@@ -120,6 +120,7 @@ public plugin_cfg()
 
         if(!text[0] || text[0] == ';') continue;
 
+        arrayset(list_info, 0, sizeof(list_info));
         parse(text, name, charsmax(name), file_list, charsmax(file_list), clr, charsmax(clr), start, charsmax(start), stop, charsmax(stop));
 
         copy(list_info[ListName], charsmax(list_info[ListName]), name);
@@ -128,52 +129,44 @@ public plugin_cfg()
 
         if(!start[0] || equal(start, "anytime")) {
             list_info[AnyTime] = true;
-            have_any = true;
         } else {
             list_info[StartTime] = get_int_time(start);
             list_info[StopTime] = get_int_time(stop);
-
-            if(list_info[StartTime] > list_info[StopTime]) {
-                for(new i = list_info[StartTime]; i <= 1440; i++) {
-                    time[i] = 1;
-                }
-                for(new i = 0; i <= list_info[StopTime]; i++) {
-                    time[i] = 1;
-                }
-            } else {
-                for(new i = list_info[StartTime]; i <= list_info[StopTime]; i++) {
-                    time[i] = 1;
-                }
-            }
         }
 
-        // load maps from file to local list
         if(i >= MAX_MAPLISTS) {
             log_amx("WARN: too many maplists (max %d), skipping ^"%s^"", MAX_MAPLISTS, list_info[FileList]);
-            list_info[AnyTime] = false;
-            list_info[ClearOldList] = false;
-            list_info[StartTime] = 25 * 60;
-            list_info[StopTime] = -1;
             continue;
         }
 
         g_aMapLists[i] = ArrayCreate(MapStruct, 1);
-        
+
         if(!mapm_load_maplist_to_array(g_aMapLists[i], list_info[FileList])) {
             log_amx("nothing loaded from ^"%s^"", list_info[FileList]);
             ArrayDestroy(g_aMapLists[i]);
+            g_aMapLists[i] = Invalid_Array;
             continue;
         }
 
+        if(list_info[AnyTime]) {
+            have_any = true;
+        } else if(list_info[StartTime] > list_info[StopTime]) {
+            for(new j = list_info[StartTime]; j <= 1440; j++) {
+                time[j] = 1;
+            }
+            for(new j = 0; j <= list_info[StopTime]; j++) {
+                time[j] = 1;
+            }
+        } else {
+            for(new j = list_info[StartTime]; j <= list_info[StopTime]; j++) {
+                time[j] = 1;
+            }
+        }
+
         i++;
-
         ArrayPushArray(g_aLists, list_info);
-
-        list_info[AnyTime] = false;
-        list_info[ClearOldList] = false;
-        list_info[StartTime] = 25 * 60;
-        list_info[StopTime] = -1;
     }
+
     fclose(f);
 
     new size = ArraySize(g_aLists);

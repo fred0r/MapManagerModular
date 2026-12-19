@@ -23,11 +23,8 @@ enum Cvars {
     PERCENT,
     PLAYERS,
     DELAY,
-    CHANGE_AFTER_VOTE,
-    CHANGE_TYPE,
     ALLOW_EXTEND,
-    IGNORE_SPECTATORS,
-    CHATTIME
+    IGNORE_SPECTATORS
 };
 
 enum {
@@ -54,7 +51,6 @@ public plugin_init()
     register_plugin(PLUGIN, VERSION + VERSION_HASH, AUTHOR);
 
     g_pCvars[MODE] = register_cvar("mapm_rtv_mode", "0"); // 0 - percents, 1 - players
-    g_pCvars[CHANGE_AFTER_VOTE] = register_cvar("mapm_rtv_change_after_vote", "0"); // 0 - disable, 1 - enable
     g_pCvars[PERCENT] = register_cvar("mapm_rtv_percent", "60");
     g_pCvars[PLAYERS] = register_cvar("mapm_rtv_players", "5");
     g_pCvars[DELAY] = register_cvar("mapm_rtv_delay", "0"); // minutes
@@ -70,8 +66,6 @@ public plugin_init()
 public plugin_cfg()
 {
     mapm_get_prefix(g_sPrefix, charsmax(g_sPrefix));
-    g_pCvars[CHANGE_TYPE] = get_cvar_pointer("mapm_change_type");
-    g_pCvars[CHATTIME] = get_cvar_pointer("mp_chattime");
 }
 public client_disconnected(id)
 {
@@ -168,9 +162,4 @@ public mapm_vote_started(type)
 public mapm_vote_finished(const map[], type, total_votes)
 {
     copy(g_sNextMap, charsmax(g_sNextMap), map);
-
-    if(type == VOTE_BY_RTV && get_num(CHANGE_TYPE) && get_num(CHANGE_AFTER_VOTE)) {
-        client_print_color(0, print_team_default, "%s^1 %L^1 %L.", g_sPrefix, LANG_PLAYER, "MAPM_MAP_CHANGE", get_num(CHATTIME), LANG_PLAYER, "MAPM_SECONDS");
-        intermission();
-    }
 }

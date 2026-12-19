@@ -1,8 +1,9 @@
 ; Map Manager nextmap cycle file.
 ;
 ; Format: one map name per line. Blank lines and lines starting with ';' or '//'
-; are ignored. The next map is the first entry after the current map; if the
-; current map is not listed, the first entry is used.
+; are ignored. The next map is the first entry after the current map; after the
+; last entry it wraps back to the first one. If the current map is not listed,
+; the first entry is used.
 ;
 ; Read only when "mapm_use_emptycycle 1" is set. This file must exist in the
 ; AMXX config directory:

@@ -623,7 +623,7 @@ prepare_vote(type)
     ExecuteForward(g_hForwards[CAN_BE_EXTENDED], ret, type);
     g_bCanExtend = !ret;
 
-    if(g_bCanExtend) {
+    if(g_bCanExtend && !is_map_in_vote(g_sCurMap)) {
         copy(item_data[is_name], charsmax(item_data[is_name]), g_sCurMap);
         item_data[is_type] = it_normal;
 

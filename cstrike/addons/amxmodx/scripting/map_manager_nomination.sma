@@ -303,6 +303,11 @@ nominate_map(id, map[])
         return NOMINATION_FAIL;
     }
 
+    if(equali(map, g_sCurMap)) {
+        client_print_color(id, print_team_default, "%s^1 %L", g_sPrefix, id, "MAPM_NOM_NOT_AVAILABLE_MAP");
+        return NOMINATION_FAIL;
+    }
+
     if(mapm_get_blocked_count(map)) {
         client_print_color(id, print_team_default, "%s^1 %L", g_sPrefix, id, "MAPM_NOM_NOT_AVAILABLE_MAP");
         return NOMINATION_FAIL;
@@ -382,7 +387,11 @@ show_nomlist(id, Array: array, size)
     for(new i; i < size; i++) {
         map_index = ArrayGetCell(array, i);
         ArrayGetArray(g_aMapsList, map_index, map_info);
-        
+
+        if(equali(map_info[Map], g_sCurMap)) {
+            continue;
+        }
+
         if(get_num(FILTER_BY_PLAYERS) && !is_map_playercount_ok(map_info)) {
             continue;
         }
@@ -786,6 +795,9 @@ find_similar_map(map_index, string[MAPNAME_LENGTH])
     new map_info[MapStruct], end = ArraySize(g_aMapsList);
     for(new i = map_index; i < end; i++) {
         ArrayGetArray(g_aMapsList, i, map_info);
+        if(equali(map_info[Map], g_sCurMap)) {
+            continue;
+        }
         if(containi(map_info[Map], string) != -1) {
             return i;
         }

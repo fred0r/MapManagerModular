@@ -66,7 +66,8 @@ enum Cvars {
     FRAGSLEFT,
     NEXTMAP,
     EXTEND_MAP_IF_NO_VOTES,
-    USE_EMPTYCYCLE
+    USE_EMPTYCYCLE,
+    RTV_CHANGE_AFTER_VOTE
 };
 
 new g_pCvars[Cvars];
@@ -116,6 +117,7 @@ public plugin_init()
     g_pCvars[EXTENDED_TIME] = register_cvar("mapm_extended_time", "15"); // minutes
     g_pCvars[EXTENDED_ROUNDS] = register_cvar("mapm_extended_rounds", "3"); // rounds
     g_pCvars[EXTEND_MAP_IF_NO_VOTES] = register_cvar("mapm_extend_map_if_no_votes", "0"); // 0 - disable, 1 - enable
+    g_pCvars[RTV_CHANGE_AFTER_VOTE] = register_cvar("mapm_rtv_change_after_vote", "0"); // 0 - disable, 1 - enable
 
     g_pCvars[MAXROUNDS] = get_cvar_pointer("mp_maxrounds");
     g_pCvars[WINLIMIT] = get_cvar_pointer("mp_winlimit");
@@ -182,7 +184,7 @@ sync_nextmap_from_emptycycle()
         return;
     }
 
-    new line[64], nextmap[MAPNAME_LENGTH], bool:found_current;
+    new line[64], firstmap[MAPNAME_LENGTH], nextmap[MAPNAME_LENGTH], bool:found_current;
 
     while(!feof(f)) {
         fgets(f, line, charsmax(line));
@@ -190,6 +192,10 @@ sync_nextmap_from_emptycycle()
 
         if(!line[0] || line[0] == ';' || (line[0] == '/' && line[1] == '/')) {
             continue;
+        }
+
+        if(!firstmap[0]) {
+            copy(firstmap, charsmax(firstmap), line);
         }
 
         if(!nextmap[0]) {
@@ -209,6 +215,10 @@ sync_nextmap_from_emptycycle()
     }
 
     fclose(f);
+
+    if(found_current && !nextmap[0]) {
+        copy(nextmap, charsmax(nextmap), firstmap);
+    }
 
     if(nextmap[0] && is_map_valid(nextmap)) {
         set_pcvar_string(g_pCvars[NEXTMAP], nextmap);
@@ -570,14 +580,17 @@ public event_newround()
         return 0;
     }
 
-    new max_rounds = get_num(MAXROUNDS) - get_num(ROUNDS_TO_VOTE);
-    if(!is_vote_finished() && !is_vote_started() && max_rounds > 0 && (g_iTeamScore[0] + g_iTeamScore[1]) >= max_rounds) {
-        log_amx("[newround]: start vote, maxrounds %d [%d]", get_num(MAXROUNDS), g_iTeamScore[0] + g_iTeamScore[1]);
+    new rounds_to_vote = max(get_num(ROUNDS_TO_VOTE), 0);
+    new max_rounds = get_num(MAXROUNDS);
+    new total_rounds = g_iTeamScore[0] + g_iTeamScore[1];
+    if(!is_vote_finished() && !is_vote_started() && max_rounds > 0 && max_rounds - total_rounds <= rounds_to_vote) {
+        log_amx("[newround]: start vote, maxrounds %d [%d]", max_rounds, total_rounds);
         mapm_start_vote(VOTE_BY_SCHEDULER);
     }
-    
-    new win_limit = get_num(WINLIMIT) - get_num(ROUNDS_TO_VOTE);
-    if(!is_vote_finished() && !is_vote_started() && win_limit > 0 && (g_iTeamScore[0] >= win_limit || g_iTeamScore[1] >= win_limit)) {
+
+    new win_limit = get_num(WINLIMIT);
+    new max_score = max(g_iTeamScore[0], g_iTeamScore[1]);
+    if(!is_vote_finished() && !is_vote_started() && win_limit > 0 && win_limit - max_score <= rounds_to_vote) {
         log_amx("[newround]: start vote, winlimit %d [CT: %d, T: %d]", win_limit, g_iTeamScore[0], g_iTeamScore[1]);
         mapm_start_vote(VOTE_BY_SCHEDULER);
     }
@@ -839,7 +852,10 @@ public mapm_vote_finished(const map[], type, total_votes)
 
     log_amx("[vote_finished]: nextmap is %s.", map);
 
-    if(get_num(LAST_ROUND)) {
+    if(type == VOTE_BY_RTV && get_num(CHANGE_TYPE) && get_num(RTV_CHANGE_AFTER_VOTE)) {
+        client_print_color(0, print_team_default, "%s^1 %L^1 %L.", g_sPrefix, LANG_PLAYER, "MAPM_MAP_CHANGE", get_num(CHATTIME), LANG_PLAYER, "MAPM_SECONDS");
+        intermission();
+    } else if(get_num(LAST_ROUND)) {
         // What if timelimit 0?
         g_fOldTimeLimit = get_float(TIMELIMIT);
         set_float(TIMELIMIT, 0.0);
