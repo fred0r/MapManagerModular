@@ -391,12 +391,19 @@ stop_vote()
         map_nomination_set_ignore(false);
     }
 
-    if(g_bVoteInNewRound) {
-        g_bVoteInNewRound = false;
+    cancel_pending_round_vote();
+}
+cancel_pending_round_vote()
+{
+    if(!g_bVoteInNewRound) {
+        return;
+    }
 
-        if(g_fOldTimeLimit > 0.0) {
-            set_float(TIMELIMIT, g_fOldTimeLimit);
-        }
+    g_bVoteInNewRound = false;
+
+    if(g_fOldTimeLimit > 0.0) {
+        set_float(TIMELIMIT, g_fOldTimeLimit);
+        g_fOldTimeLimit = 0.0;
     }
 }
 public clcmd_votemap()
@@ -542,7 +549,17 @@ public event_newround()
             new nextmap[MAPNAME_LENGTH]; get_string(NEXTMAP, nextmap, charsmax(nextmap));
             client_print_color(0, print_team_default, "%s^1 %L %s^1.", g_sPrefix, LANG_PLAYER, "MAPM_NEXTMAP", nextmap);
             intermission();
+            return 0;
         }
+    }
+
+    if(g_bVoteInNewRound && !is_vote_started() && !is_vote_finished()) {
+        if(!g_bOneMapMode && mapm_start_vote(g_iVoteType)) {
+            return 0;
+        }
+
+        cancel_pending_round_vote();
+        return 0;
     }
 
     if(g_bIgnoreCheckStart & IGNORE_ROUND_CHECK) {
@@ -563,11 +580,6 @@ public event_newround()
     if(!is_vote_finished() && !is_vote_started() && win_limit > 0 && (g_iTeamScore[0] >= win_limit || g_iTeamScore[1] >= win_limit)) {
         log_amx("[newround]: start vote, winlimit %d [CT: %d, T: %d]", win_limit, g_iTeamScore[0], g_iTeamScore[1]);
         mapm_start_vote(VOTE_BY_SCHEDULER);
-    }
-
-    if(g_bVoteInNewRound && !is_vote_started()) {
-        log_amx("[newround]: start vote, timeleft %d, new round", get_timeleft());
-        mapm_start_vote(g_iVoteType);
     }
 
     return 0;
@@ -755,13 +767,8 @@ public mapm_vote_canceled(type)
     if(type == VOTE_BY_SCHEDULER_SECOND) {
         map_nomination_set_ignore(false);
     }
-    if(g_bVoteInNewRound) {
-        g_bVoteInNewRound = false;
-        if(g_fOldTimeLimit > 0.0) {
-            set_float(TIMELIMIT, g_fOldTimeLimit);
-            g_fOldTimeLimit = 0.0;
-        }
-    }
+
+    cancel_pending_round_vote();
 }
 public mapm_vote_finished(const map[], type, total_votes)
 {

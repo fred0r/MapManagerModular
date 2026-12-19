@@ -38,6 +38,10 @@ enum {
 
 new g_pCvars[Cvars];
 new bool:g_bBlockChat;
+new bool:g_bBlackScreenActive;
+new bool:g_bVoiceDisabled;
+new g_iOldVoiceEnabled;
+new Float:g_fFreezeTimeBonus;
 new bool:g_bFreezeTimeChanged;
 new bool:g_bFreezeFlagsChanged;
 new HamHook:g_hHamSpawn;
@@ -69,9 +73,7 @@ public plugin_cfg()
 }
 public plugin_end()
 {
-    if(g_bFreezeTimeChanged) {
-        set_float(FREEZETIME, get_float(FREEZETIME) - get_float(PREPARE_TIME) - get_float(VOTE_TIME) - 1);
-    }
+    disable_effects();
 }
 public clcmd_say(id)
 {
@@ -104,14 +106,17 @@ public mapm_countdown(type, time)
 }
 public mapm_prepare_votelist(type)
 {
-    if(get_num(BLACK_SCREEN)) {
+    if(get_num(BLACK_SCREEN) && !g_bBlackScreenActive) {
+        g_bBlackScreenActive = true;
         set_black_screenfade(2);
         set_task(1.0, "set_full_black", TASK_FULLBLACK);
     }
     if(get_num(BLOCK_CHAT)) {
         g_bBlockChat = true;
     }
-    if(get_num(BLOCK_VOICE)) {
+    if(get_num(BLOCK_VOICE) && !g_bVoiceDisabled) {
+        g_bVoiceDisabled = true;
+        g_iOldVoiceEnabled = get_num(VOICE_ENABLED);
         set_num(VOICE_ENABLED, 0);
     }
     if(get_num(FREEZE_IN_VOTE)) {
@@ -121,7 +126,8 @@ public mapm_prepare_votelist(type)
             // increase freezetime
             if(!g_bFreezeTimeChanged) {
                 g_bFreezeTimeChanged = true;
-                set_float(FREEZETIME, get_float(FREEZETIME) + get_float(PREPARE_TIME) + get_float(VOTE_TIME) + 1);
+                g_fFreezeTimeBonus = get_float(PREPARE_TIME) + get_float(VOTE_TIME) + 1.0;
+                set_float(FREEZETIME, get_float(FREEZETIME) + g_fFreezeTimeBonus);
             }
         } else {
             g_bFreezeFlagsChanged = true;
@@ -140,26 +146,27 @@ public mapm_vote_canceled(type)
 }
 disable_effects()
 {
-    if(get_num(BLACK_SCREEN)) {
+    if(g_bBlackScreenActive) {
         remove_task(TASK_FULLBLACK);
         set_black_screenfade(0);
+        g_bBlackScreenActive = false;
     }
-    if(get_num(BLOCK_CHAT)) {
+    if(g_bBlockChat) {
         g_bBlockChat = false;
     }
-    if(get_num(BLOCK_VOICE)) {
-        set_num(VOICE_ENABLED, 1);
+    if(g_bVoiceDisabled) {
+        set_num(VOICE_ENABLED, g_iOldVoiceEnabled);
+        g_bVoiceDisabled = false;
     }
-    if(get_num(FREEZE_IN_VOTE) != FREEZE_DISABLED) {
-        if(g_bFreezeTimeChanged) {
-            // decrease freezetime
-            g_bFreezeTimeChanged = false;
-            set_float(FREEZETIME, get_float(FREEZETIME) - get_float(PREPARE_TIME) - get_float(VOTE_TIME) - 1);
-        }
-        if(g_bFreezeFlagsChanged) {
-            g_bFreezeFlagsChanged = false;
-            freeze_unfreeze(1);
-        }
+    if(g_bFreezeTimeChanged) {
+        g_bFreezeTimeChanged = false;
+        new Float:freezetime = get_float(FREEZETIME) - g_fFreezeTimeBonus;
+        set_float(FREEZETIME, freezetime < 0.0 ? 0.0 : freezetime);
+        g_fFreezeTimeBonus = 0.0;
+    }
+    if(g_bFreezeFlagsChanged) {
+        g_bFreezeFlagsChanged = false;
+        freeze_unfreeze(1);
     }
     DisableHamForward(g_hHamSpawn);
 }

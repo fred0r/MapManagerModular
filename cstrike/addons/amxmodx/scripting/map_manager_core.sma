@@ -6,6 +6,10 @@
 #include <colorchat>
 #endif
 
+#if !defined client_disconnected
+#define client_disconnected client_disconnect
+#endif
+
 #define PLUGIN "Map Manager: Core"
 #define VERSION "3.3.1"
 #define AUTHOR "Mistrick"
@@ -65,6 +69,7 @@ new g_iMaxNormals = MAX_VOTELIST_SIZE;
 new g_iVotes[MAX_VOTELIST_SIZE];
 new g_iTotalVotes;
 new g_iVoted[33];
+new g_iVoteWeight[33];
 
 new g_hForwards[Forwards];
 
@@ -116,6 +121,8 @@ enum _:ItemStruct {
 new Array:g_aMenuItems;
 new g_iStartPos;
 new g_iPushPos;
+new g_iNormalItems;
+new g_iNormalEnd;
 new g_iKeyToIndex[MAX_VOTELIST_SIZE];
 
 public plugin_init()
@@ -341,7 +348,7 @@ public native_push_map_to_votelist(plugin, params)
 }
 public native_get_count_maps_in_vote(plugin, params)
 {
-    return g_iPushPos - g_iStartPos + 1;
+    return g_iNormalItems;
 }
 public native_get_voteitem_info(plugin, params)
 {
@@ -353,7 +360,7 @@ public native_get_voteitem_info(plugin, params)
 
     new item = get_param(arg_item);
 
-    if(item < 0 || item >= g_iPushPos - g_iStartPos + 1) {
+    if(item < 0 || item >= g_iNormalItems) {
         return 0;
     }
 
@@ -378,7 +385,7 @@ public native_add_vote_to_item(plugin, params)
     };
     
     new item = get_param(arg_item);
-    if(item < 0 || item >= g_iPushPos - g_iStartPos + 1) {
+    if(item < 0 || item >= g_iNormalItems) {
         return 0;
     }
 
@@ -548,8 +555,11 @@ prepare_vote(type)
     g_iVoteType = type;
 
     g_iVoteItems = 0;
+    g_iNormalItems = 0;
+    g_iNormalEnd = 0;
     g_iTotalVotes = 0;
     arrayset(g_iVoted, NOT_VOTED, sizeof(g_iVoted));
+    arrayset(g_iVoteWeight, 0, sizeof(g_iVoteWeight));
     arrayset(g_iVotes, 0, sizeof(g_iVotes));
 
     new array_size = ArraySize(g_aMapsList);
@@ -572,7 +582,8 @@ prepare_vote(type)
 
     new item_data[ItemStruct];
     // push pre custom items
-    g_iStartPos = (g_iPushPos = push_custom_items()) + 1;
+    g_iStartPos = push_custom_items(mci_before);
+    g_iPushPos = g_iStartPos - 1;
 
     // push from addons
     new ret;
@@ -608,10 +619,6 @@ prepare_vote(type)
         }
     }
 
-    if(!g_iVoteItems) {
-        log_amx("Started vote with ZERO items. Check your maps list!");
-    }
-
     // push current map
     ExecuteForward(g_hForwards[CAN_BE_EXTENDED], ret, type);
     g_bCanExtend = !ret;
@@ -623,9 +630,20 @@ prepare_vote(type)
         ArrayInsertArrayAfter(g_aMenuItems, g_iPushPos++, item_data);
     }
 
+    g_iNormalItems = g_iPushPos - g_iStartPos + 1;
+    if(g_iNormalItems <= 0) {
+        g_iNormalItems = 0;
+        g_iNormalEnd = g_iStartPos;
+        log_amx("Started vote with ZERO items. Check your maps list!");
+        stop_vote();
+        return 0;
+    }
+
+    g_iNormalEnd = g_iStartPos + g_iNormalItems;
+
     g_iCurMap = -1;
 
-    for(new i = g_iStartPos; i <= g_iPushPos; i++) {
+    for(new i = g_iStartPos; i < g_iNormalEnd; i++) {
         ArrayGetArray(g_aMenuItems, i, item_data);
         if(equali(g_sCurMap, item_data[is_name])) {
             g_iCurMap = i;
@@ -633,13 +651,29 @@ prepare_vote(type)
         }
     }
 
+    push_custom_items(mci_after);
+
     while(ArraySize(g_aMenuItems) > MAX_VOTELIST_SIZE) {
         log_amx("WARNING: Check your settings. You have more custom items than can add to vote. (Deleted %d)", ArraySize(g_aMenuItems) - 1);
         ArrayDeleteItem(g_aMenuItems, ArraySize(g_aMenuItems) - 1);
     }
 
-    if(g_iPushPos >= ArraySize(g_aMenuItems)) {
-        g_iPushPos = ArraySize(g_aMenuItems) - 1;
+    if(g_iNormalEnd > ArraySize(g_aMenuItems)) {
+        g_iNormalItems = ArraySize(g_aMenuItems) - g_iStartPos;
+        if(g_iNormalItems < 0) {
+            g_iNormalItems = 0;
+        }
+        g_iNormalEnd = g_iStartPos + g_iNormalItems;
+
+        if(g_iCurMap >= g_iNormalEnd) {
+            g_iCurMap = -1;
+        }
+    }
+
+    if(g_iNormalItems <= 0) {
+        log_amx("Started vote with ZERO items after trimming custom items.");
+        stop_vote();
+        return 0;
     }
 
     new size = ArraySize(g_aMenuItems);
@@ -679,28 +713,29 @@ prepare_vote(type)
 
     return 1;
 }
-push_custom_items()
+push_custom_items(MCI_Type:type)
 {
     new item_data[ItemStruct];
     new custom_item[CustomItemStruct];
     new size = ArraySize(g_aCustomItems);
-    new pre_items = -1;
+    new count;
 
     for(new i; i < size; i++) {
         ArrayGetArray(g_aCustomItems, i, custom_item);
+
+        if(custom_item[ci_type] != type) {
+            continue;
+        }
+
         copy(item_data[is_name], charsmax(item_data[is_name]), custom_item[ci_name]);
         item_data[is_type] = it_custom;
         item_data[is_custom_index] = i;
 
-        if(custom_item[ci_type] == mci_before) {
-            ArrayInsertArrayAfter(g_aMenuItems, pre_items, item_data);
-            pre_items++;
-        } else {
-            ArrayPushArray(g_aMenuItems, item_data);
-        }
+        ArrayPushArray(g_aMenuItems, item_data);
+        count++;
     }
 
-    return pre_items;
+    return count;
 }
 is_map_allowed(map[], type, index)
 {
@@ -789,7 +824,7 @@ public show_votemenu(id)
     new item_data[ItemStruct], custom_item_data[CustomItemStruct];
 
     for(new i, size = ArraySize(g_aMenuItems); i < size; i++) {
-        if(g_bCanExtend && i == g_iPushPos) {
+        if(g_bCanExtend && i == g_iNormalEnd) {
             len += formatex(menu[len], charsmax(menu) - len, "^n");
         }
 
@@ -903,6 +938,7 @@ add_item_votes(item, value, player)
 
     if(player > 0 && player < 33) {
         g_iVoted[player] = item;
+        g_iVoteWeight[player] = value;
     }
 
     if(get_num(EARLY_FINISH_VOTE)) {
@@ -921,6 +957,40 @@ add_item_votes(item, value, player)
             client_print_color(0, print_team_default, "%s^1 %L", g_sPrefix, LANG_PLAYER, "MAPM_EARLY_FINISH_VOTE");
         }
     }
+}
+clear_player_vote(id)
+{
+    if(id < 1 || id > 32) {
+        return;
+    }
+
+    new item = g_iVoted[id];
+    if(g_bVoteStarted && item != NOT_VOTED) {
+        new weight = g_iVoteWeight[id];
+
+        if(item >= 0 && item < MAX_VOTELIST_SIZE) {
+            g_iVotes[item] -= weight;
+            if(g_iVotes[item] < 0) {
+                g_iVotes[item] = 0;
+            }
+        }
+
+        g_iTotalVotes -= weight;
+        if(g_iTotalVotes < 0) {
+            g_iTotalVotes = 0;
+        }
+    }
+
+    g_iVoted[id] = NOT_VOTED;
+    g_iVoteWeight[id] = 0;
+}
+public client_putinserver(id)
+{
+    clear_player_vote(id);
+}
+public client_disconnected(id)
+{
+    clear_player_vote(id);
 }
 finish_vote()
 {
@@ -942,9 +1012,13 @@ finish_vote()
 
     g_bVoteFinished = true;
 
+    if(g_iNormalItems <= 0) {
+        return;
+    }
+
     new max_vote = g_iStartPos;
     if(g_iTotalVotes) {
-        for(new i = g_iStartPos; i <= g_iPushPos; i++) {
+        for(new i = g_iStartPos; i < g_iNormalEnd; i++) {
             if(random_num(0, 99) >= 50) {
                 if(g_iVotes[max_vote] < g_iVotes[i]) max_vote = i;
             } else {
@@ -953,7 +1027,7 @@ finish_vote()
         }
     }
     else {
-        max_vote = random_num(g_iStartPos, g_iPushPos);
+        max_vote = random_num(g_iStartPos, g_iNormalEnd - 1);
     }
 
     new item_data[ItemStruct];
