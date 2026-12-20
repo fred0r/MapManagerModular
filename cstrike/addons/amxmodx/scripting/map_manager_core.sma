@@ -108,7 +108,8 @@ new Array:g_aCustomItems;
 
 enum ItemType {
     it_normal,
-    it_custom
+    it_custom,
+    it_none
 };
 
 enum _:ItemStruct {
@@ -565,9 +566,9 @@ prepare_vote(type)
     new array_size = ArraySize(g_aMapsList);
     new is_current_map_in_array = get_map_index(g_aMapsList, g_sCurMap) != INVALID_MAP_INDEX;
 
-    // Reserve room for every custom item plus the current map, so the menu
-    // can never exceed MAX_VOTELIST_SIZE (g_iVotes/g_iRandomNums/g_iKeyToIndex size).
-    g_iMaxNormals = MAX_VOTELIST_SIZE - ArraySize(g_aCustomItems) - 1;
+    // Reserve room for every custom item, the current map and the "None" option,
+    // so the menu can never exceed MAX_VOTELIST_SIZE (g_iVotes/g_iRandomNums/g_iKeyToIndex size).
+    g_iMaxNormals = MAX_VOTELIST_SIZE - ArraySize(g_aCustomItems) - 2;
     if(g_iMaxNormals < 0) {
         g_iMaxNormals = 0;
     }
@@ -653,7 +654,8 @@ prepare_vote(type)
 
     push_custom_items(mci_after);
 
-    while(ArraySize(g_aMenuItems) > MAX_VOTELIST_SIZE) {
+    // Keep one slot for the "None" option.
+    while(ArraySize(g_aMenuItems) > MAX_VOTELIST_SIZE - 1) {
         log_amx("WARNING: Check your settings. You have more custom items than can add to vote. (Deleted %d)", ArraySize(g_aMenuItems) - 1);
         ArrayDeleteItem(g_aMenuItems, ArraySize(g_aMenuItems) - 1);
     }
@@ -675,6 +677,12 @@ prepare_vote(type)
         stop_vote();
         return 0;
     }
+
+    item_data[is_name][0] = 0;
+    item_data[is_displayed_name][0] = 0;
+    item_data[is_type] = it_none;
+    item_data[is_custom_index] = -1;
+    ArrayPushArray(g_aMenuItems, item_data);
 
     new size = ArraySize(g_aMenuItems);
 
@@ -704,6 +712,9 @@ prepare_vote(type)
     // displayed name
     for(new i; i < size; i++) {
         ArrayGetArray(g_aMenuItems, i, item_data);
+        if(item_data[is_type] == it_none) {
+            continue;
+        }
         ExecuteForward(g_hForwards[DISPLAYED_ITEM_NAME], ret, type, i, item_data[is_name]);
     }
 
@@ -824,7 +835,7 @@ public show_votemenu(id)
     new item_data[ItemStruct], custom_item_data[CustomItemStruct];
 
     for(new i, size = ArraySize(g_aMenuItems); i < size; i++) {
-        if(g_bCanExtend && i == g_iNormalEnd) {
+        if(g_bCanExtend && i == g_iCurMap) {
             len += formatex(menu[len], charsmax(menu) - len, "^n");
         }
 
@@ -837,7 +848,7 @@ public show_votemenu(id)
             }
         }
 
-        if(g_iVoted[id] == NOT_VOTED && item_data[is_type] == it_normal
+        if(g_iVoted[id] == NOT_VOTED && (item_data[is_type] == it_normal || item_data[is_type] == it_none)
             || item_data[is_type] == it_custom && custom_item_data[ci_add_number]) {
             len += formatex(menu[len], charsmax(menu) - len, "\r%d.\w ", (g_iRandomNums[item] + 1 + g_iOffset == 10 ? 0 : g_iRandomNums[item] + 1 + g_iOffset));
             keys |= (1 << (g_iRandomNums[item] + g_iOffset));
@@ -846,12 +857,14 @@ public show_votemenu(id)
         } else {
             len += formatex(menu[len], charsmax(menu) - len, "%s", (i == g_iVoted[id]) ? "\r" : "\d");
 
-            if(item_data[is_type] == it_normal) {
+            if(item_data[is_type] == it_normal || item_data[is_type] == it_none) {
                 item++;
             }
         }
 
-        if(item_data[is_displayed_name][0]) {
+        if(item_data[is_type] == it_none) {
+            len += formatex(menu[len], charsmax(menu) - len, "%L", id, "MAPM_MENU_NONE");
+        } else if(item_data[is_displayed_name][0]) {
             len += formatex(menu[len], charsmax(menu) - len, "%s", item_data[is_displayed_name]);
         } else {
             len += formatex(menu[len], charsmax(menu) - len, "%s", item_data[is_name]);
@@ -897,6 +910,27 @@ public votemenu_handler(id, key)
 
     new item_data[ItemStruct], custom_item_data[CustomItemStruct];
     ArrayGetArray(g_aMenuItems, item, item_data);
+
+    // abstain option
+    if(item_data[is_type] == it_none) {
+        if(g_iVoted[id] != NOT_VOTED) {
+            show_votemenu(id);
+            return PLUGIN_HANDLED;
+        }
+
+        add_item_votes(item, 0, id);
+
+        if(g_bShowSelects) {
+            new name[32]; get_user_name(id, name, charsmax(name));
+            client_print_color(0, id, "%s^3 %L", g_sPrefix, LANG_PLAYER, "MAPM_CHOSE_NONE", name);
+        }
+
+        if(g_iShowType != SHOW_DISABLED) {
+            show_votemenu(id);
+        }
+
+        return PLUGIN_HANDLED;
+    }
 
     // custom items
     if(item_data[is_type] == it_custom) {
