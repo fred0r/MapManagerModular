@@ -140,6 +140,9 @@ public plugin_init()
     g_pCvars[EXTENDED_ROUNDS] = register_cvar("mapm_extended_rounds", "3"); // rounds
     g_pCvars[EXTEND_MAP_IF_NO_VOTES] = register_cvar("mapm_extend_map_if_no_votes", "0"); // 0 - disable, 1 - enable
     g_pCvars[RTV_CHANGE_AFTER_VOTE] = register_cvar("mapm_rtv_change_after_vote", "0"); // 0 - disable, 1 - enable
+    g_pCvars[CLEANUP_MINUTES] = register_cvar("mapm_nom_cleanup_minutes", "0"); // minutes, 0 - disable
+    g_pCvars[CLEANUP_ROUNDS] = register_cvar("mapm_nom_cleanup_rounds", "0"); // rounds, 0 - disable
+    g_pCvars[CLEANUP_FRAGS] = register_cvar("mapm_nom_cleanup_frags", "0"); // frags, 0 - disable
 
     g_pCvars[MAXROUNDS] = get_cvar_pointer("mp_maxrounds");
     g_pCvars[WINLIMIT] = get_cvar_pointer("mp_winlimit");
