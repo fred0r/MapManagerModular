@@ -313,7 +313,7 @@ nominate_map(id, map[])
         return NOMINATION_FAIL;
     }
 
-    if(get_num(FILTER_BY_PLAYERS)) {
+    if(get_num(FILTER_BY_PLAYERS) || map_scheduler_cleanup_window_active()) {
         new map_index = mapm_get_map_index(map);
         if(map_index != INVALID_MAP_INDEX) {
             new map_info[MapStruct], players_num;
@@ -764,6 +764,86 @@ public mapm_prepare_votelist(type)
         client_print_color(0, print_team_default, "%s ^1%L.", g_sPrefix, LANG_PLAYER, "MAPM_NOM_REMOVED_MAPS", removed_maps);
     }
     ArrayDestroy(a);
+}
+
+public mapm_scheduler_vote_soon()
+{
+    if(g_bIgnoreVote || is_vote_started() || is_vote_finished() || !g_aNomList || !g_aMapsList) {
+        return;
+    }
+
+    cleanup_nominations();
+}
+
+cleanup_nominations()
+{
+    new size = ArraySize(g_aNomList);
+    if(!size) {
+        return;
+    }
+
+    new players_num = get_players_num();
+    if(!players_num) {
+        return;
+    }
+
+    new Array:removed = ArrayCreate(MAPNAME_LENGTH, 1);
+    new nom_info[NomStruct], map_info[MapStruct], map_index;
+
+    for(new i = size - 1; i >= 0; i--) {
+        ArrayGetArray(g_aNomList, i, nom_info);
+        map_index = mapm_get_map_index(nom_info[NomMap]);
+        if(map_index == INVALID_MAP_INDEX) {
+            continue;
+        }
+
+        ArrayGetArray(g_aMapsList, map_index, map_info);
+        if(players_num >= map_info[MinPlayers] && players_num <= map_info[MaxPlayers]) {
+            continue;
+        }
+
+        if(nom_info[NomPlayer] > 0 && nom_info[NomPlayer] < sizeof(g_iNomMaps)) {
+            g_iNomMaps[nom_info[NomPlayer]] = max(g_iNomMaps[nom_info[NomPlayer]] - 1, 0);
+        }
+
+        ArrayDeleteItem(g_aNomList, i);
+        ArrayPushString(removed, nom_info[NomMap]);
+    }
+
+    if(ArraySize(removed)) {
+        print_removed_nominations(removed);
+    }
+
+    ArrayDestroy(removed);
+}
+print_removed_nominations(Array:removed)
+{
+    new szBuffer[192], szMap[MAPNAME_LENGTH], iPos, lines, needed;
+    for(new i, size = ArraySize(removed); i < size; i++) {
+        ArrayGetString(removed, i, szMap, charsmax(szMap));
+        needed = strlen(szMap) + (iPos ? 2 : 0);
+
+        if(iPos + needed > 160 && iPos > 0) {
+            if(lines == 0) {
+                client_print_color(0, print_team_default, "%s^1 %L", g_sPrefix, LANG_PLAYER, "MAPM_NOM_CLEANUP_REMOVED", szBuffer);
+            } else {
+                client_print_color(0, print_team_default, "%s^1 %s", g_sPrefix, szBuffer);
+            }
+            iPos = 0;
+            szBuffer[0] = 0;
+            lines++;
+        }
+
+        iPos += formatex(szBuffer[iPos], charsmax(szBuffer) - iPos, "%s%s", iPos ? ", " : "", szMap);
+    }
+
+    if(iPos > 0) {
+        if(lines == 0) {
+            client_print_color(0, print_team_default, "%s^1 %L", g_sPrefix, LANG_PLAYER, "MAPM_NOM_CLEANUP_REMOVED", szBuffer);
+        } else {
+            client_print_color(0, print_team_default, "%s^1 %s", g_sPrefix, szBuffer);
+        }
+    }
 }
 
 map_nominated(map[])

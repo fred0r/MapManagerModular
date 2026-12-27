@@ -23,6 +23,7 @@ enum Cvars {
     PERCENT,
     PLAYERS,
     DELAY,
+    MIN_TIMELEFT,
     ALLOW_EXTEND,
     IGNORE_SPECTATORS
 };
@@ -54,6 +55,7 @@ public plugin_init()
     g_pCvars[PERCENT] = register_cvar("mapm_rtv_percent", "60");
     g_pCvars[PLAYERS] = register_cvar("mapm_rtv_players", "5");
     g_pCvars[DELAY] = register_cvar("mapm_rtv_delay", "0"); // minutes
+    g_pCvars[MIN_TIMELEFT] = register_cvar("mapm_rtv_min_timeleft", "0"); // minutes, 0 - disable
     g_pCvars[ALLOW_EXTEND] = register_cvar("mapm_rtv_allow_extend", "0"); // 0 - disable, 1 - enable
     g_pCvars[IGNORE_SPECTATORS] = register_cvar("mapm_rtv_ignore_spectators", "0"); // 0 - disable, 1 - enable
 
@@ -91,6 +93,15 @@ public clcmd_rtv(id)
 
     if(is_one_map_mode()) {
         return PLUGIN_HANDLED;
+    }
+
+    new min_timeleft = get_num(MIN_TIMELEFT);
+    if(min_timeleft > 0) {
+        new timeleft = get_timeleft();
+        if(timeleft > 0 && timeleft <= min_timeleft * 60) {
+            client_print_color(id, print_team_default, "%s^1 %L", g_sPrefix, id, "MAPM_RTV_MIN_TIMELEFT", min_timeleft);
+            return PLUGIN_HANDLED;
+        }
     }
 
     new delay = get_num(DELAY) * 60 - (get_systime() - g_iMapStartTime);

@@ -39,7 +39,8 @@ enum {
 };
 
 enum Forwards {
-    MAP_EXTENDED
+    MAP_EXTENDED,
+    VOTE_SOON
 };
 
 enum Cvars {
@@ -67,7 +68,10 @@ enum Cvars {
     NEXTMAP,
     EXTEND_MAP_IF_NO_VOTES,
     USE_EMPTYCYCLE,
-    RTV_CHANGE_AFTER_VOTE
+    RTV_CHANGE_AFTER_VOTE,
+    CLEANUP_MINUTES,
+    CLEANUP_ROUNDS,
+    CLEANUP_FRAGS
 };
 
 new g_pCvars[Cvars];
@@ -241,6 +245,7 @@ public plugin_natives()
     register_native("is_vote_will_in_next_round", "native_vote_will_in_next_round");
     register_native("get_last_round_state", "native_get_last_round_state");
     register_native("is_one_map_mode", "native_is_one_map_mode");
+    register_native("map_scheduler_cleanup_window_active", "native_cleanup_window_active");
 }
 public module_filter_handler(const library[], LibType:type)
 {
@@ -323,6 +328,10 @@ public native_is_one_map_mode(plugin, params)
 {
     return g_bOneMapMode;
 }
+public native_cleanup_window_active(plugin, params)
+{
+    return is_cleanup_window_active();
+}
 public plugin_end()
 {
     restore_limits();
@@ -331,6 +340,9 @@ public plugin_end()
     }
     if(g_hForwards[MAP_EXTENDED] != -1) {
         DestroyForward(g_hForwards[MAP_EXTENDED]);
+    }
+    if(g_hForwards[VOTE_SOON] != -1) {
+        DestroyForward(g_hForwards[VOTE_SOON]);
     }
 }
 restore_limits()
@@ -498,7 +510,13 @@ bool:get_default_map(output[], len)
 }
 public task_checktime()
 {
-    if(is_vote_started() || is_vote_finished() || get_float(TIMELIMIT) <= 0.0) {
+    if(is_vote_started() || is_vote_finished()) {
+        return 0;
+    }
+
+    run_cleanup_if_active();
+
+    if(get_float(TIMELIMIT) <= 0.0) {
         return 0;
     }
 
@@ -521,6 +539,61 @@ public task_checktime()
     
     return 0;
 }
+bool:is_cleanup_window_active()
+{
+    if(g_bOneMapMode || is_vote_started() || is_vote_finished() || !get_players_num()) {
+        return false;
+    }
+
+    if(!(g_bIgnoreCheckStart & IGNORE_TIMER_CHECK)) {
+        new cleanup_minutes = get_num(CLEANUP_MINUTES);
+        if(cleanup_minutes > 0 && get_float(TIMELIMIT) > 0.0) {
+            new Float:trigger_time = (get_float(TIMELEFT_TO_VOTE) + float(cleanup_minutes)) * 60.0;
+            if(float(get_timeleft()) <= trigger_time) {
+                return true;
+            }
+        }
+    }
+
+    if(!(g_bIgnoreCheckStart & IGNORE_ROUND_CHECK)) {
+        new cleanup_rounds = get_num(CLEANUP_ROUNDS);
+        if(cleanup_rounds > 0) {
+            new lead_rounds = max(get_num(ROUNDS_TO_VOTE), 0) + cleanup_rounds;
+
+            new max_rounds = get_num(MAXROUNDS);
+            new total_rounds = g_iTeamScore[0] + g_iTeamScore[1];
+            if(max_rounds > 0 && max_rounds - total_rounds <= lead_rounds) {
+                return true;
+            }
+
+            new win_limit = get_num(WINLIMIT);
+            new max_score = max(g_iTeamScore[0], g_iTeamScore[1]);
+            if(win_limit > 0 && win_limit - max_score <= lead_rounds) {
+                return true;
+            }
+        }
+    }
+
+    if(!(g_bIgnoreCheckStart & IGNORE_FRAGS_CHECK)) {
+        new cleanup_frags = get_num(CLEANUP_FRAGS);
+        if(cleanup_frags > 0 && get_num(FRAGLIMIT) > 0) {
+            if(get_num(FRAGSLEFT) <= get_num(FRAGS_TO_VOTE) + cleanup_frags) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+run_cleanup_if_active()
+{
+    if(!is_cleanup_window_active()) {
+        return;
+    }
+
+    new ret;
+    ExecuteForward(g_hForwards[VOTE_SOON], ret);
+}
 public event_deathmsg()
 {
     if(g_bIgnoreCheckStart & IGNORE_FRAGS_CHECK) {
@@ -536,6 +609,7 @@ public event_deathmsg()
     }
 
     if(get_num(FRAGLIMIT)) {
+        run_cleanup_if_active();
         if(get_num(FRAGSLEFT) <= get_num(FRAGS_TO_VOTE)) {
             log_amx("[deathmsg]: start vote, fragsleft %d", get_num(FRAGSLEFT));
             planning_vote(VOTE_BY_SCHEDULER);
@@ -564,6 +638,7 @@ public event_newround()
     }
 
     if(g_bVoteInNewRound && !is_vote_started() && !is_vote_finished()) {
+        run_cleanup_if_active();
         if(!g_bOneMapMode && mapm_start_vote(g_iVoteType)) {
             return 0;
         }
@@ -579,6 +654,8 @@ public event_newround()
     if(g_bOneMapMode) {
         return 0;
     }
+
+    run_cleanup_if_active();
 
     new rounds_to_vote = max(get_num(ROUNDS_TO_VOTE), 0);
     new max_rounds = get_num(MAXROUNDS);

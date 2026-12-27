@@ -88,6 +88,21 @@ native LastRoundState:get_last_round_state();
 native bool:is_one_map_mode();
 
 /**
+ * Returns true if nomination cleanup window before the next scheduled vote is active.
+ *
+ * @return                      true/false
+ */
+native bool:map_scheduler_cleanup_window_active();
+
+/**
+ * Called when the next scheduled vote is approaching (or about to start)
+ * and nominations should be re-checked against the current online.
+ *
+ * @noreturn
+ */
+forward mapm_scheduler_vote_soon();
+
+/**
  * Called after map extended
  *
  * @param type                  Type of vote, used const VOTE_BY_*
