@@ -67,11 +67,19 @@ native map_scheduler_stop_vote();
 native map_scheduler_extend_map(count = 1);
 
 /**
- * Returns true if vote will in next round.
+ * Returns true if vote will in next round (or at the end of the current round).
  *
  * @return                      true/false
  */
 native bool:is_vote_will_in_next_round();
+
+/**
+ * Returns true if a vote is deferred until the end of the current round
+ * or currently holding the round restart for a round-end vote.
+ *
+ * @return                      true/false
+ */
+native bool:is_vote_at_round_end();
 
 /**
  * Returns state of last round.

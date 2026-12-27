@@ -4,6 +4,13 @@
 #include <map_manager_nomination>
 #include <map_manager_scheduler>
 
+#tryinclude <reapi>
+#if defined _reapi_included
+    #if defined _reapi_gamedll_included
+        #define MAPM_REAPI_ENABLED
+    #endif
+#endif
+
 #if AMXX_VERSION_NUM < 183
 #include <colorchat>
 #endif
@@ -29,7 +36,8 @@
 enum (+=100) {
     TASK_CHECKTIME,
     TASK_DELAYED_CHANGE,
-    TASK_CHANGE_TO_DEFAULT
+    TASK_CHANGE_TO_DEFAULT,
+    TASK_ROUND_END_SAFETY
 };
 
 enum {
@@ -49,6 +57,7 @@ enum Cvars {
     ROUNDS_TO_VOTE,
     FRAGS_TO_VOTE,
     VOTE_IN_NEW_ROUND,
+    VOTE_AT_ROUND_END,
     LAST_ROUND,
     FINAL_ROUND,
     SECOND_VOTE,
@@ -78,6 +87,11 @@ new g_pCvars[Cvars];
 new g_hForwards[Forwards];
 
 new bool:g_bVoteInNewRound;
+new bool:g_bVoteAtRoundEnd;
+new bool:g_bRoundRestartHeld;
+new bool:g_bRoundEndVoteSupported;
+new bool:g_bRoundEndWarned;
+new bool:g_bRoundEndCleanupActive;
 new g_iTeamScore[2];
 new Float:g_fOldTimeLimit;
 new g_iExtendedNum;
@@ -96,6 +110,9 @@ new g_sCurMap[MAPNAME_LENGTH];
 new bool:g_bMapChangeScheduled;
 new g_sPrevMap[MAPNAME_LENGTH];
 new g_sChangeMap[MAPNAME_LENGTH];
+#if defined MAPM_REAPI_ENABLED
+new HookChain:g_hRoundEndHook;
+#endif
 
 public plugin_init()
 {
@@ -106,6 +123,7 @@ public plugin_init()
     g_pCvars[ROUNDS_TO_VOTE] = register_cvar("mapm_rounds_to_vote", "2"); // rounds
     g_pCvars[FRAGS_TO_VOTE] = register_cvar("mapm_frags_to_vote", "5"); // frags
     g_pCvars[VOTE_IN_NEW_ROUND] = register_cvar("mapm_vote_in_new_round", "0"); // 0 - disable, 1 - enable
+    g_pCvars[VOTE_AT_ROUND_END] = register_cvar("mapm_vote_at_round_end", "0"); // 0 - disable, 1 - enable
     g_pCvars[LAST_ROUND] = register_cvar("mapm_last_round", "0"); // 0 - disable, 1 - enable
     g_pCvars[FINAL_ROUND] = register_cvar("mapm_final_round", "0"); // 0 - disable, 1 - enable
 
@@ -133,6 +151,12 @@ public plugin_init()
     g_pCvars[NEXTMAP] = register_cvar("amx_nextmap", "", FCVAR_SERVER|FCVAR_EXTDLL|FCVAR_SPONLY);
 
     g_hForwards[MAP_EXTENDED] = CreateMultiForward("mapm_scheduler_map_extended", ET_IGNORE, FP_CELL, FP_CELL);
+    g_hForwards[VOTE_SOON] = CreateMultiForward("mapm_scheduler_vote_soon", ET_IGNORE);
+
+#if defined MAPM_REAPI_ENABLED
+    g_hRoundEndHook = RegisterHookChain(RG_RoundEnd, "event_round_end_reapi", .post = true);
+    g_bRoundEndVoteSupported = (g_hRoundEndHook != INVALID_HOOKCHAIN);
+#endif
 
     register_concmd("mapm_start_vote", "concmd_startvote", ADMIN_MAP);
     register_concmd("mapm_stop_vote", "concmd_stopvote", ADMIN_MAP);
@@ -243,6 +267,7 @@ public plugin_natives()
     register_native("map_scheduler_stop_vote", "native_stop_vote");
     register_native("map_scheduler_extend_map", "native_extend_map");
     register_native("is_vote_will_in_next_round", "native_vote_will_in_next_round");
+    register_native("is_vote_at_round_end", "native_vote_at_round_end");
     register_native("get_last_round_state", "native_get_last_round_state");
     register_native("is_one_map_mode", "native_is_one_map_mode");
     register_native("map_scheduler_cleanup_window_active", "native_cleanup_window_active");
@@ -272,7 +297,7 @@ public native_set_ignore_check(plugin, params)
 }
 public native_start_vote(plugin, params)
 {
-    if(g_bVoteInNewRound) {
+    if(g_bVoteInNewRound || g_bVoteAtRoundEnd || g_bRoundRestartHeld) {
         return 0;
     }
 
@@ -318,7 +343,11 @@ public native_extend_map(plugin, params)
 }
 public native_vote_will_in_next_round(plugin, params)
 {
-    return g_bVoteInNewRound;
+    return g_bVoteInNewRound || g_bVoteAtRoundEnd || g_bRoundRestartHeld;
+}
+public native_vote_at_round_end(plugin, params)
+{
+    return g_bVoteAtRoundEnd || g_bRoundRestartHeld;
 }
 public native_get_last_round_state(plugin, params)
 {
@@ -334,6 +363,10 @@ public native_cleanup_window_active(plugin, params)
 }
 public plugin_end()
 {
+    remove_task(TASK_ROUND_END_SAFETY);
+    if(g_bRoundRestartHeld) {
+        release_round_restart(true);
+    }
     restore_limits();
     if(g_fOldTimeLimit > 0.0) {
         set_float(TIMELIMIT, g_fOldTimeLimit);
@@ -344,6 +377,11 @@ public plugin_end()
     if(g_hForwards[VOTE_SOON] != -1) {
         DestroyForward(g_hForwards[VOTE_SOON]);
     }
+#if defined MAPM_REAPI_ENABLED
+    if(g_hRoundEndHook != INVALID_HOOKCHAIN) {
+        DisableHookChain(g_hRoundEndHook);
+    }
+#endif
 }
 restore_limits()
 {
@@ -373,7 +411,7 @@ public concmd_startvote(id, level, cid)
         return PLUGIN_HANDLED;
     }
 
-    if(g_bVoteInNewRound) {
+    if(g_bVoteInNewRound || g_bVoteAtRoundEnd || g_bRoundRestartHeld) {
         return PLUGIN_HANDLED;
     }
 
@@ -417,13 +455,25 @@ stop_vote()
 }
 cancel_pending_round_vote()
 {
-    if(!g_bVoteInNewRound) {
-        return;
+    new bool:had_pending = false;
+
+    if(g_bVoteInNewRound) {
+        g_bVoteInNewRound = false;
+        had_pending = true;
     }
 
-    g_bVoteInNewRound = false;
+    if(g_bVoteAtRoundEnd) {
+        g_bVoteAtRoundEnd = false;
+        g_bRoundEndCleanupActive = false;
+        had_pending = true;
+    }
 
-    if(g_fOldTimeLimit > 0.0) {
+    if(g_bRoundRestartHeld) {
+        release_round_restart(true);
+        had_pending = true;
+    }
+
+    if(had_pending && g_fOldTimeLimit > 0.0) {
         set_float(TIMELIMIT, g_fOldTimeLimit);
         g_fOldTimeLimit = 0.0;
     }
@@ -516,6 +566,10 @@ public task_checktime()
 
     run_cleanup_if_active();
 
+    if(g_bVoteAtRoundEnd || g_bRoundRestartHeld) {
+        return 0;
+    }
+
     if(get_float(TIMELIMIT) <= 0.0) {
         return 0;
     }
@@ -543,6 +597,10 @@ bool:is_cleanup_window_active()
 {
     if(g_bOneMapMode || is_vote_started() || is_vote_finished() || !get_players_num()) {
         return false;
+    }
+
+    if(g_bVoteAtRoundEnd && g_bRoundEndCleanupActive) {
+        return true;
     }
 
     if(!(g_bIgnoreCheckStart & IGNORE_TIMER_CHECK)) {
@@ -593,6 +651,127 @@ run_cleanup_if_active()
 
     new ret;
     ExecuteForward(g_hForwards[VOTE_SOON], ret);
+}
+#if defined MAPM_REAPI_ENABLED
+public event_round_end_reapi(WinStatus:status, ScenarioEventEndRound:event, Float:tmDelay)
+{
+    if(event == ROUND_GAME_RESTART || event == ROUND_GAME_COMMENCE) {
+        return;
+    }
+
+    start_pending_round_end_vote();
+}
+#endif
+start_pending_round_end_vote()
+{
+    if(!g_bVoteAtRoundEnd || g_bRoundRestartHeld || is_vote_started() || is_vote_finished()) {
+        return;
+    }
+
+    g_bVoteAtRoundEnd = false;
+    g_bRoundEndCleanupActive = false;
+    hold_round_restart();
+
+    new ret;
+    ExecuteForward(g_hForwards[VOTE_SOON], ret);
+
+    mapm_start_vote(g_iVoteType);
+
+    if(!is_vote_started()) {
+        if(g_fOldTimeLimit > 0.0) {
+            set_float(TIMELIMIT, g_fOldTimeLimit);
+            g_fOldTimeLimit = 0.0;
+        }
+        release_round_restart(true);
+    }
+}
+hold_round_restart()
+{
+    new Float:hold_time = get_cvar_float("mapm_prepare_time") + get_cvar_float("mapm_vote_time") + 15.0;
+    if(hold_time < 15.0) {
+        hold_time = 15.0;
+    }
+
+#if defined MAPM_REAPI_ENABLED
+    set_member_game(m_flRestartRoundTime, get_gametime() + hold_time);
+#endif
+
+    g_bRoundRestartHeld = true;
+    set_task(hold_time, "task_round_end_safety", TASK_ROUND_END_SAFETY);
+}
+release_round_restart(bool:restart_now)
+{
+    if(!g_bRoundRestartHeld) {
+        return;
+    }
+
+    g_bRoundRestartHeld = false;
+    remove_task(TASK_ROUND_END_SAFETY);
+
+#if defined MAPM_REAPI_ENABLED
+    new Float:restart_time = 0.0;
+    if(restart_now) {
+        restart_time = get_gametime();
+    }
+    set_member_game(m_flRestartRoundTime, restart_time);
+#endif
+}
+public task_round_end_safety()
+{
+    if(!g_bRoundRestartHeld) {
+        return;
+    }
+
+    log_amx("[round_end_vote]: safety timeout, releasing round restart");
+
+    if(is_vote_started()) {
+        mapm_stop_vote();
+    }
+
+    if(g_bRoundRestartHeld) {
+        cancel_pending_round_vote();
+    }
+}
+bool:defer_vote_to_round_end(type)
+{
+    if(!get_num(VOTE_AT_ROUND_END)) {
+        return false;
+    }
+
+    if(!g_bRoundEndVoteSupported) {
+        if(!g_bRoundEndWarned) {
+            g_bRoundEndWarned = true;
+            log_amx("WARNING: mapm_vote_at_round_end requires ReAPI / ReGameDLL; feature disabled.");
+        }
+        return false;
+    }
+
+    if(g_bVoteInNewRound || g_bVoteAtRoundEnd) {
+        return true;
+    }
+
+    g_bRoundEndCleanupActive = is_cleanup_window_active();
+
+    g_iVoteType = type;
+    g_bVoteAtRoundEnd = true;
+    g_fOldTimeLimit = get_float(TIMELIMIT);
+    if(g_fOldTimeLimit > 0.0) {
+        set_float(TIMELIMIT, 0.0);
+    }
+
+    client_print_color(0, print_team_default, "%s^1 %L", g_sPrefix, LANG_PLAYER, "MAPM_VOTE_WILL_BEGIN_ROUND_END");
+    log_amx("[planning_vote]: vote at round end.");
+    return true;
+}
+start_regular_vote()
+{
+    if(g_bVoteAtRoundEnd || g_bRoundRestartHeld) {
+        return;
+    }
+
+    if(!defer_vote_to_round_end(VOTE_BY_SCHEDULER)) {
+        mapm_start_vote(VOTE_BY_SCHEDULER);
+    }
 }
 public event_deathmsg()
 {
@@ -662,14 +841,14 @@ public event_newround()
     new total_rounds = g_iTeamScore[0] + g_iTeamScore[1];
     if(!is_vote_finished() && !is_vote_started() && max_rounds > 0 && max_rounds - total_rounds <= rounds_to_vote) {
         log_amx("[newround]: start vote, maxrounds %d [%d]", max_rounds, total_rounds);
-        mapm_start_vote(VOTE_BY_SCHEDULER);
+        start_regular_vote();
     }
 
     new win_limit = get_num(WINLIMIT);
     new max_score = max(g_iTeamScore[0], g_iTeamScore[1]);
     if(!is_vote_finished() && !is_vote_started() && win_limit > 0 && win_limit - max_score <= rounds_to_vote) {
         log_amx("[newround]: start vote, winlimit %d [CT: %d, T: %d]", win_limit, g_iTeamScore[0], g_iTeamScore[1]);
-        mapm_start_vote(VOTE_BY_SCHEDULER);
+        start_regular_vote();
     }
 
     return 0;
@@ -720,6 +899,14 @@ public delayed_change()
 }
 planning_vote(type)
 {
+    if(g_bVoteInNewRound || g_bVoteAtRoundEnd || g_bRoundRestartHeld) {
+        return;
+    }
+
+    if(defer_vote_to_round_end(type)) {
+        return;
+    }
+
     g_iVoteType = type;
     if(get_num(VOTE_IN_NEW_ROUND)) {
         g_bVoteInNewRound = true;
@@ -749,7 +936,11 @@ public mapm_maplist_loaded(Array:maplist, const nextmap[])
         g_bMapChangeScheduled = false;
         g_sChangeMap[0] = 0;
         g_bVoteInNewRound = false;
+        g_bVoteAtRoundEnd = false;
+        g_bRoundRestartHeld = false;
+        g_bRoundEndCleanupActive = false;
         remove_task(TASK_DELAYED_CHANGE);
+        remove_task(TASK_ROUND_END_SAFETY);
 
         if(g_fOldTimeLimit > 0.0) {
             set_float(TIMELIMIT, g_fOldTimeLimit);
@@ -870,6 +1061,8 @@ public mapm_vote_finished(const map[], type, total_votes)
         g_fOldTimeLimit = 0.0;
     }
     g_bVoteInNewRound = false;
+    g_bVoteAtRoundEnd = false;
+    g_bRoundEndCleanupActive = false;
 
     new extend_map_no_votes = get_num(EXTEND_MAP_IF_NO_VOTES);
 
@@ -907,6 +1100,7 @@ public mapm_vote_finished(const map[], type, total_votes)
         }
 
         mapm_set_vote_finished(false);
+        release_round_restart(true);
 
         log_amx("[vote_finished]: map extended[%d].", g_iExtendedNum);
 
@@ -932,6 +1126,7 @@ public mapm_vote_finished(const map[], type, total_votes)
     if(type == VOTE_BY_RTV && get_num(CHANGE_TYPE) && get_num(RTV_CHANGE_AFTER_VOTE)) {
         client_print_color(0, print_team_default, "%s^1 %L^1 %L.", g_sPrefix, LANG_PLAYER, "MAPM_MAP_CHANGE", get_num(CHATTIME), LANG_PLAYER, "MAPM_SECONDS");
         intermission();
+        release_round_restart(false);
     } else if(get_num(LAST_ROUND)) {
         // What if timelimit 0?
         g_fOldTimeLimit = get_float(TIMELIMIT);
@@ -944,6 +1139,7 @@ public mapm_vote_finished(const map[], type, total_votes)
     } else if(get_num(CHANGE_TYPE) == CHANGE_AFTER_VOTE) {
         client_print_color(0, print_team_default, "%s^1 %L^1 %L.", g_sPrefix, LANG_PLAYER, "MAPM_MAP_CHANGE", get_num(CHATTIME), LANG_PLAYER, "MAPM_SECONDS");
         intermission();
+        release_round_restart(false);
     } else if(get_num(CHANGE_TYPE) == CHANGE_NEXT_ROUND) {
         g_fOldTimeLimit = get_float(TIMELIMIT);
         set_float(TIMELIMIT, 0.0);
@@ -951,6 +1147,8 @@ public mapm_vote_finished(const map[], type, total_votes)
 
         client_print_color(0, print_team_default, "%s^1 %L", g_sPrefix, LANG_PLAYER, "MAPM_MAP_CHANGE_NEXTROUND");
     }
+
+    release_round_restart(true);
 
     return 0;
 }

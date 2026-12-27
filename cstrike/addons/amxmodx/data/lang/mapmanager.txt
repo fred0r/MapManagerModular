@@ -1,5 +1,6 @@
 [en]
 MAPM_VOTE_WILL_BEGIN = The voting will begin in next round.
+MAPM_VOTE_WILL_BEGIN_ROUND_END = The voting will begin at the end of the round.
 MAPM_CANCEL_VOTE = %s^1 canceled voting.
 MAPM_TIME_TO_END = Until map end left
 MAPM_TIMELEFT_OR = or
@@ -61,6 +62,7 @@ MAPM_NOM_ONLINE_MINMAX = Map %s is not available. Requires %d to %d players (%d 
 
 [pl]
 MAPM_VOTE_WILL_BEGIN = Glosowanie rozpocznie sie w nastepnej rundzie.
+MAPM_VOTE_WILL_BEGIN_ROUND_END = Glosowanie rozpocznie sie pod koniec rundy.
 MAPM_CANCEL_VOTE = %s^1 Anulowal glowoanie
 MAPM_TIME_TO_END = do konca mapy pozostalo
 MAPM_TIMELEFT_OR = lub
@@ -122,6 +124,7 @@ MAPM_NOM_ONLINE_MINMAX = Mapa %s jest niedostępna. Wymaga od %d do %d graczy (o
 
 [ru]
 MAPM_VOTE_WILL_BEGIN = Голосование начнется в следующем раунде.
+MAPM_VOTE_WILL_BEGIN_ROUND_END = Голосование начнется в конце раунда.
 MAPM_CANCEL_VOTE = %s^1 отменил голосование.
 MAPM_TIME_TO_END = До конца карты осталось
 MAPM_TIMELEFT_OR = либо
@@ -183,6 +186,7 @@ MAPM_NOM_ONLINE_MINMAX = Карта %s недоступна. Требуется 
 
 [de]
 MAPM_VOTE_WILL_BEGIN = Mapvote beginnt in der nächsten Runde.
+MAPM_VOTE_WILL_BEGIN_ROUND_END = Die Abstimmung beginnt am Ende der Runde.
 MAPM_CANCEL_VOTE = %s^1 hat den Mapvote abgebrochen.
 MAPM_TIME_TO_END = Zeit bis zum Mapende
 MAPM_TIMELEFT_OR = oder
