@@ -25,11 +25,11 @@
 #define client_disconnected client_disconnect
 #endif
 
-#define get_num(%0) get_pcvar_num(g_pCvars[%0])
-#define set_num(%0,%1) set_pcvar_num(g_pCvars[%0],%1)
-#define get_float(%0) get_pcvar_float(g_pCvars[%0])
-#define set_float(%0,%1) set_pcvar_float(g_pCvars[%0],%1)
-#define get_string(%0,%1,%2) get_pcvar_string(g_pCvars[%0],%1,%2)
+#define get_num(%0) mapm_sched_get_num(%0)
+#define set_num(%0,%1) mapm_sched_set_num(%0,%1)
+#define get_float(%0) mapm_sched_get_float(%0)
+#define set_float(%0,%1) mapm_sched_set_float(%0,%1)
+#define get_string(%0,%1,%2) mapm_sched_get_string(%0,%1,%2)
 
 #define EVENT_SVC_INTERMISSION "30"
 
@@ -85,6 +85,37 @@ enum Cvars {
 
 new g_pCvars[Cvars];
 new g_hForwards[Forwards];
+
+stock mapm_sched_get_num(index)
+{
+    return g_pCvars[index] ? get_pcvar_num(g_pCvars[index]) : 0;
+}
+stock mapm_sched_set_num(index, value)
+{
+    if(g_pCvars[index]) {
+        set_pcvar_num(g_pCvars[index], value);
+    }
+}
+stock Float:mapm_sched_get_float(index)
+{
+    return g_pCvars[index] ? get_pcvar_float(g_pCvars[index]) : 0.0;
+}
+stock mapm_sched_set_float(index, Float:value)
+{
+    if(g_pCvars[index]) {
+        set_pcvar_float(g_pCvars[index], value);
+    }
+}
+stock mapm_sched_get_string(index, output[], len)
+{
+    if(!g_pCvars[index]) {
+        if(len > 0) {
+            output[0] = 0;
+        }
+        return 0;
+    }
+    return get_pcvar_string(g_pCvars[index], output, len);
+}
 
 new bool:g_bVoteInNewRound;
 new bool:g_bVoteAtRoundEnd;
