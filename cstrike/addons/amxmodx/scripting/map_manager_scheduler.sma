@@ -86,27 +86,27 @@ enum Cvars {
 new g_pCvars[Cvars];
 new g_hForwards[Forwards];
 
-stock mapm_sched_get_num(index)
+stock mapm_sched_get_num(Cvars:index)
 {
     return g_pCvars[index] ? get_pcvar_num(g_pCvars[index]) : 0;
 }
-stock mapm_sched_set_num(index, value)
+stock mapm_sched_set_num(Cvars:index, value)
 {
     if(g_pCvars[index]) {
         set_pcvar_num(g_pCvars[index], value);
     }
 }
-stock Float:mapm_sched_get_float(index)
+stock Float:mapm_sched_get_float(Cvars:index)
 {
     return g_pCvars[index] ? get_pcvar_float(g_pCvars[index]) : 0.0;
 }
-stock mapm_sched_set_float(index, Float:value)
+stock mapm_sched_set_float(Cvars:index, Float:value)
 {
     if(g_pCvars[index]) {
         set_pcvar_float(g_pCvars[index], value);
     }
 }
-stock mapm_sched_get_string(index, output[], len)
+stock mapm_sched_get_string(Cvars:index, output[], len)
 {
     if(!g_pCvars[index]) {
         if(len > 0) {
@@ -702,12 +702,16 @@ start_pending_round_end_vote()
         return;
     }
 
+    new bool:cleanup_active = g_bRoundEndCleanupActive;
+
     g_bVoteAtRoundEnd = false;
     g_bRoundEndCleanupActive = false;
     hold_round_restart();
 
-    new ret;
-    ExecuteForward(g_hForwards[VOTE_SOON], ret);
+    if(cleanup_active) {
+        new ret;
+        ExecuteForward(g_hForwards[VOTE_SOON], ret);
+    }
 
     mapm_start_vote(g_iVoteType);
 
@@ -721,7 +725,12 @@ start_pending_round_end_vote()
 }
 hold_round_restart()
 {
-    new Float:hold_time = get_cvar_float("mapm_prepare_time") + get_cvar_float("mapm_vote_time") + 15.0;
+    new Float:vote_cycle = get_cvar_float("mapm_prepare_time") + get_cvar_float("mapm_vote_time");
+    if(get_num(SECOND_VOTE)) {
+        vote_cycle *= 2.0;
+    }
+
+    new Float:hold_time = vote_cycle + 15.0;
     if(hold_time < 15.0) {
         hold_time = 15.0;
     }
