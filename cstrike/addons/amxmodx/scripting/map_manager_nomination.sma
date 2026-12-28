@@ -243,6 +243,10 @@ public client_disconnected(id)
 }
 public clcmd_say(id)
 {
+    if(!is_user_connected(id)) {
+        return PLUGIN_CONTINUE;
+    }
+
     if(is_one_map_mode()) {
         return PLUGIN_CONTINUE;
     }
@@ -380,6 +384,10 @@ nominate_map(id, map[])
 }
 show_nomlist(id, Array: array, size)
 {
+    if(!is_user_connected(id)) {
+        return;
+    }
+
     new text[64]; formatex(text, charsmax(text), "%L", LANG_PLAYER, "MAPM_MENU_FAST_NOM");
     new menu = menu_create(text, "nomlist_handler");
     new map_info[MapStruct], item_name[MAPNAME_LENGTH + 16], map_index, nom_index, block_count;
@@ -427,6 +435,11 @@ show_nomlist(id, Array: array, size)
 }
 public nomlist_handler(id, menu, item)
 {
+    if(!is_user_connected(id)) {
+        menu_destroy(menu);
+        return PLUGIN_HANDLED;
+    }
+
     if(item == MENU_EXIT) {
         menu_destroy(menu);
         return PLUGIN_HANDLED;
@@ -543,6 +556,10 @@ public clcmd_recent_maps(id)
 }
 show_lists_menu(id)
 {
+    if(!is_user_connected(id)) {
+        return;
+    }
+
     new text[64];
     // TODO: add ML
     new menu = menu_create("Maps lists:", "lists_handler");
@@ -571,6 +588,10 @@ public lists_handler(id, menu, item)
 
     menu_destroy(menu);
 
+    if(!is_user_connected(id)) {
+        return PLUGIN_HANDLED;
+    }
+
     if(item >= mapm_advl_get_active_lists()) {
         clcmd_mapslist(id);
         return PLUGIN_HANDLED;
@@ -588,6 +609,10 @@ public lists_handler(id, menu, item)
 }
 show_nomination_menu(id, Array:maplist, custom_title[] = "")
 {
+    if(!is_user_connected(id)) {
+        return;
+    }
+
     new text[64];
     if(!custom_title[0]) {
         formatex(text, charsmax(text), "%L", LANG_PLAYER, "MAPM_MENU_MAP_LIST");
@@ -661,6 +686,11 @@ show_nomination_menu(id, Array:maplist, custom_title[] = "")
 }
 public mapslist_handler(id, menu, item)
 {
+    if(!is_user_connected(id)) {
+        menu_destroy(menu);
+        return PLUGIN_HANDLED;
+    }
+
     if(item == MENU_EXIT) {
         menu_destroy(menu);
         
