@@ -143,6 +143,12 @@ new g_sPrevMap[MAPNAME_LENGTH];
 new g_sChangeMap[MAPNAME_LENGTH];
 #if defined MAPM_REAPI_ENABLED
 new HookChain:g_hRoundEndHook;
+new HookChain:g_hThinkPreHook;
+new HookChain:g_hThinkPostHook;
+new HookChain:g_hGoToIntermissionHook;
+new bool:g_bThinkLimitsSuspended;
+new Float:g_fSuspendedFragLimit;
+new Float:g_fSuspendedTimeLimit;
 #endif
 
 public plugin_init()
@@ -189,7 +195,15 @@ public plugin_init()
 
 #if defined MAPM_REAPI_ENABLED
     g_hRoundEndHook = RegisterHookChain(RG_RoundEnd, "event_round_end_reapi", .post = true);
-    g_bRoundEndVoteSupported = (g_hRoundEndHook != INVALID_HOOKCHAIN);
+    g_hThinkPreHook = RegisterHookChain(RG_CSGameRules_Think, "event_think_pre", .post = false);
+    g_hThinkPostHook = RegisterHookChain(RG_CSGameRules_Think, "event_think_post", .post = true);
+    g_hGoToIntermissionHook = RegisterHookChain(RG_CSGameRules_GoToIntermission, "event_goto_intermission_pre", .post = false);
+    g_bRoundEndVoteSupported = (
+        g_hRoundEndHook != INVALID_HOOKCHAIN
+        && g_hThinkPreHook != INVALID_HOOKCHAIN
+        && g_hThinkPostHook != INVALID_HOOKCHAIN
+        && g_hGoToIntermissionHook != INVALID_HOOKCHAIN
+    );
 #endif
 
     register_concmd("mapm_start_vote", "concmd_startvote", ADMIN_MAP);
@@ -412,8 +426,28 @@ public plugin_end()
         DestroyForward(g_hForwards[VOTE_SOON]);
     }
 #if defined MAPM_REAPI_ENABLED
+    if(g_bThinkLimitsSuspended) {
+        if(g_fSuspendedFragLimit > 0.0) {
+            set_float(FRAGLIMIT, g_fSuspendedFragLimit);
+        }
+        if(g_fSuspendedTimeLimit > 0.0) {
+            set_float(TIMELIMIT, g_fSuspendedTimeLimit);
+        }
+        set_member_game(m_iMaxRounds, max(floatround(get_float(MAXROUNDS)), 0));
+        set_member_game(m_iMaxRoundsWon, max(floatround(get_float(WINLIMIT)), 0));
+        g_bThinkLimitsSuspended = false;
+    }
     if(g_hRoundEndHook != INVALID_HOOKCHAIN) {
         DisableHookChain(g_hRoundEndHook);
+    }
+    if(g_hThinkPreHook != INVALID_HOOKCHAIN) {
+        DisableHookChain(g_hThinkPreHook);
+    }
+    if(g_hThinkPostHook != INVALID_HOOKCHAIN) {
+        DisableHookChain(g_hThinkPostHook);
+    }
+    if(g_hGoToIntermissionHook != INVALID_HOOKCHAIN) {
+        DisableHookChain(g_hGoToIntermissionHook);
     }
 #endif
 }
@@ -694,6 +728,60 @@ public event_round_end_reapi(WinStatus:status, ScenarioEventEndRound:event, Floa
     }
 
     start_pending_round_end_vote();
+}
+bool:is_limit_guard_active()
+{
+    return g_bVoteAtRoundEnd || g_bRoundRestartHeld || g_bMapChangeScheduled || task_exists(TASK_DELAYED_CHANGE);
+}
+public event_think_pre()
+{
+    if(!is_limit_guard_active()) {
+        return HC_CONTINUE;
+    }
+
+    g_bThinkLimitsSuspended = true;
+
+    g_fSuspendedFragLimit = get_float(FRAGLIMIT);
+    if(g_fSuspendedFragLimit > 0.0) {
+        set_float(FRAGLIMIT, 0.0);
+    }
+
+    g_fSuspendedTimeLimit = get_float(TIMELIMIT);
+    if(g_fSuspendedTimeLimit > 0.0) {
+        set_float(TIMELIMIT, 0.0);
+    }
+
+    set_member_game(m_iMaxRounds, 0);
+    set_member_game(m_iMaxRoundsWon, 0);
+
+    return HC_CONTINUE;
+}
+public event_think_post()
+{
+    if(!g_bThinkLimitsSuspended) {
+        return;
+    }
+
+    g_bThinkLimitsSuspended = false;
+
+    if(g_fSuspendedFragLimit > 0.0) {
+        set_float(FRAGLIMIT, g_fSuspendedFragLimit);
+    }
+
+    if(g_fSuspendedTimeLimit > 0.0) {
+        set_float(TIMELIMIT, g_fSuspendedTimeLimit);
+    }
+
+    set_member_game(m_iMaxRounds, max(floatround(get_float(MAXROUNDS)), 0));
+    set_member_game(m_iMaxRoundsWon, max(floatround(get_float(WINLIMIT)), 0));
+}
+public event_goto_intermission_pre()
+{
+    if(is_limit_guard_active()) {
+        return HC_SUPERCEDE;
+    }
+
+    return HC_CONTINUE;
 }
 #endif
 start_pending_round_end_vote()
